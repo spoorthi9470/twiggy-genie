@@ -1,0 +1,27 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Twiggy Genie</title>
+<style>body{font:15px system-ui;max-width:900px;margin:auto;padding:16px}main{display:flex;gap:16px;flex-wrap:wrap}section{flex:2;min-width:300px}aside{flex:1;min-width:220px}input,select,button{font:inherit;padding:7px;margin:2px}.card{border:1px solid #ccc;border-radius:8px;padding:10px;margin:8px 0}small{color:#666;display:block}</style>
+<div id="root"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script>
+const h=React.createElement,{useState,useEffect}=React;
+async function api(path,token,body){const r=await fetch(path,{method:body?"POST":"GET",headers:{"Content-Type":"application/json",...(token&&{Authorization:"Bearer "+token})},body:body&&JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.message||d.code);return d}
+function Login({done}){const[f,set]=useState({email:"",password:"",diet:"veg",city:"Bengaluru",allergens:"",budget:""}),[err,setErr]=useState("");
+ const field=(k,type="text")=>h("input",{type,placeholder:k,value:f[k],onChange:e=>set({...f,[k]:e.target.value})});
+ const go=async signup=>{try{const b={email:f.email,password:f.password};if(signup)Object.assign(b,{diet:f.diet,city:f.city,allergens:f.allergens.split(",").map(s=>s.trim()).filter(Boolean),budget:f.budget?Number(f.budget):null});done((await api(signup?"/api/auth/signup":"/api/auth/login",null,b)).token)}catch(e){setErr(e.message)}};
+ return h("div",null,field("email"),field("password","password"),h("button",{onClick:()=>go(false)},"Log in"),h("p",null,"New here? Also fill in:"),h("select",{value:f.diet,onChange:e=>set({...f,diet:e.target.value})},["veg","jain","eggetarian","nonveg"].map(d=>h("option",{key:d},d))),field("city"),field("allergens"),field("budget"),h("button",{onClick:()=>go(true)},"Sign up"),h("p",null,err))}
+function Genie({token}){const[log,setLog]=useState([]),[text,setText]=useState(""),[cart,setCart]=useState(null),[preview,setPreview]=useState(null),[order,setOrder]=useState(null),[busy,setBusy]=useState(false);
+ const add=x=>setLog(l=>[...l,x]);
+ useEffect(()=>{api("/api/cart",token).then(setCart).catch(()=>{})},[]);
+ useEffect(()=>{if(!order||["DELIVERED","CANCELLED"].includes(order.status))return;const t=setTimeout(async()=>{try{setOrder(await api("/api/orders/"+order.order_id,token))}catch(e){}},5000);return()=>clearTimeout(t)},[order]);
+ const on=e=>{if(e.type==="message"||e.type==="error")add("Genie: "+e.text);if(e.type==="tool")add({trace:`${e.ok?"✓":"✗"} ${e.name} ${JSON.stringify(e.args)} ${e.code||""}`});if(e.type==="preview")setPreview(e.preview);if(e.type==="cart")setCart(e.cart);if(e.type==="order"){setOrder(e.order);setCart(null)}};
+ const send=async body=>{setBusy(true);setPreview(null);try{const r=await fetch("/api/chat",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(body)});if(!r.ok)throw Error("Request failed: "+r.status);const rd=r.body.getReader(),dec=new TextDecoder();let buf="";for(;;){const{done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});const parts=buf.split("\n\n");buf=parts.pop();parts.forEach(p=>on(JSON.parse(p.slice(6))))}}catch(e){add(e.message)}setBusy(false)};
+ const submit=()=>{if(!text.trim()||busy)return;add("You: "+text);send({message:text});setText("")};
+ return h("main",null,h("section",null,log.map((x,i)=>x.trace?h("small",{key:i},x.trace):h("p",{key:i},x)),
+  preview&&h("div",{className:"card"},preview.cart.items.map(i=>h("div",{key:i.dish_id},`${i.quantity} × ${i.name} ₹${i.line_total}`)),h("b",null,`Total ₹${preview.total} · ${preview.eta_minutes} min · ${preview.delivery_address}`),preview.cart.warnings.map(w=>h("div",{key:w.code},"⚠ "+w.message)),h("button",{disabled:busy,onClick:()=>send({confirm:preview.confirmation_id})},preview.asked_again?"Yes, place this order above ₹2,000":preview.required_acknowledgements.length?"Accept warnings and continue":"Confirm order")),
+  h("input",{value:text,placeholder:"Something spicy under ₹300",style:{width:"70%"},onChange:e=>setText(e.target.value),onKeyDown:e=>e.key==="Enter"&&submit()}),h("button",{disabled:busy,onClick:submit},busy?"…":"Send")),
+  h("aside",null,h("div",{className:"card"},h("b",null,"Cart"),cart&&cart.items.length?[...cart.items.map(i=>h("div",{key:i.dish_id},`${i.quantity} × ${i.name} ₹${i.line_total}`)),h("b",{key:"t"},"₹"+cart.total)]:h("div",null,"Empty"),h("button",{disabled:busy,onClick:async()=>{await api("/api/chat",token,{reset:true});setCart(null);setPreview(null);setLog([])}},"Reset")),
+  order&&h("div",{className:"card"},h("b",null,order.order_id),h("div",null,order.status))))}
+function App(){const[token,set]=useState(null);return h("div",null,h("h2",null,"Twiggy Genie"),token?h(Genie,{token}):h(Login,{done:set}))}
+ReactDOM.createRoot(document.getElementById("root")).render(h(App));
+</script>
